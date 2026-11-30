@@ -69,6 +69,7 @@ Press `s` to change the sort order:
 
 - **Status:** waiting sessions first, then busy, then idle. Ties sort by name.
 - **Context:** fullest first.
+- **Cost:** most expensive first. Sessions with no bill go last.
 - **Uptime:** longest-running first.
 - **Directory:** A to Z.
 
@@ -154,8 +155,13 @@ Under 90 columns, the session list goes above the panes.
 
 ### 4. Usage
 
+- The context bar.
+- The bill for the full session: the cost, the lines added and removed, the API time, the
+  tool time, and the cost of each model.
 - The newest request, split into input, cache read, cache write, and output tokens.
 - Totals for recent activity in the part of the transcript that was read.
+- The bill comes from a `cost-state` line. Claude Code writes this line one time for each run,
+  when the session stops. A session that you did not resume yet has no bill.
 
 ### 5. Activity
 
@@ -262,7 +268,7 @@ write to Claude Code, Codex, or Pi state.
 | Source | What it gives |
 | ------ | ------------- |
 | `~/.claude/sessions/<pid>.json` | The live session registry: pid, session id, directory, name, and status |
-| `~/.claude/projects/<dir>/<session>.jsonl` | Token usage, model, title, branch, permission mode, worktree, pull request, last prompt, and activity |
+| `~/.claude/projects/<dir>/<session>.jsonl` | Token usage, model, title, branch, permission mode, worktree, pull request, last prompt, activity, and the session cost |
 | `~/.claude/projects/<dir>/<session>/subagents/` | One `meta.json` for each subagent |
 | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` | Codex session metadata, lifecycle, messages, reasoning summaries, tools, and token events |
 | `$CODEX_HOME/session_index.jsonl` | Codex thread names |
