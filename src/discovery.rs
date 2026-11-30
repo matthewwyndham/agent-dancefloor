@@ -103,9 +103,8 @@ pub fn scan(claude_home: &Path) -> Result<Vec<Session>> {
 /// are alive AND still running `claude`, which is what rules out a registry file
 /// left behind by a crash whose pid the OS has since handed to something else.
 fn probe_processes(pids: &[u32]) -> HashMap<u32, ProcStat> {
-    let mut out = HashMap::new();
     if pids.is_empty() {
-        return out;
+        return HashMap::new();
     }
 
     let list = pids
@@ -119,33 +118,71 @@ fn probe_processes(pids: &[u32]) -> HashMap<u32, ProcStat> {
         .args(["-o", "pid=,rss=,pcpu=,comm=", "-p", &list])
         .output()
     else {
-        return out;
+        return HashMap::new();
     };
 
     let text = String::from_utf8_lossy(&result.stdout);
-    for line in text.lines() {
-        let mut fields = line.split_whitespace();
-        let (Some(pid), Some(rss), Some(cpu), Some(comm)) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let basename = comm.rsplit('/').next().unwrap_or(comm);
-        if basename != "claude" {
-            continue;
-        }
-        let (Ok(pid), Ok(rss_kib), Ok(cpu_percent)) =
-            (pid.parse::<u32>(), rss.parse::<u64>(), cpu.parse::<f64>())
-        else {
-            continue;
-        };
-        out.insert(
-            pid,
-            ProcStat {
-                rss_kib,
-                cpu_percent,
-            },
+    text.lines().filter_map(parse_claude_ps_line).collect()
+}
+
+/// Reads one `pid rss pcpu comm` line from `ps`. Returns the pid and its stats
+/// only when the program is `claude`.
+fn parse_claude_ps_line(line: &str) -> Option<(u32, ProcStat)> {
+    let (pid, rest) = next_field(line)?;
+    let (rss, rest) = next_field(rest)?;
+    let (cpu, rest) = next_field(rest)?;
+    // The program path can hold spaces, as the desktop app's install under
+    // "Application Support" does, so it runs to the end of the line.
+    let comm = rest.trim();
+    let basename = comm.rsplit('/').next().unwrap_or(comm);
+    if basename != "claude" {
+        return None;
+    }
+    Some((
+        pid.parse().ok()?,
+        ProcStat {
+            rss_kib: rss.parse().ok()?,
+            cpu_percent: cpu.parse().ok()?,
+        },
+    ))
+}
+
+/// Splits the first whitespace-separated field off `text`.
+fn next_field(text: &str) -> Option<(&str, &str)> {
+    text.trim_start().split_once(char::is_whitespace)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pid_of(line: &str) -> Option<u32> {
+        parse_claude_ps_line(line).map(|(pid, _)| pid)
+    }
+
+    #[test]
+    fn a_terminal_claude_is_found() {
+        let (pid, stat) =
+            parse_claude_ps_line("  4242 123456   3.5 /Users/me/.local/bin/claude").unwrap();
+        assert_eq!(pid, 4242);
+        assert_eq!(stat.rss_kib, 123_456);
+        assert!((stat.cpu_percent - 3.5).abs() < 1e-9);
+    }
+
+    /// The desktop app installs `claude` under "Application Support", so the
+    /// program path holds spaces.
+    #[test]
+    fn a_desktop_app_claude_is_found() {
+        let line = "  9001  2048   0.0 /Users/me/Library/Application Support/Claude/claude-code/2.1.0/claude.app/Contents/MacOS/claude";
+        assert_eq!(pid_of(line), Some(9001));
+    }
+
+    #[test]
+    fn other_programs_are_not_claude() {
+        assert_eq!(pid_of("  77  512   0.1 /usr/local/bin/node"), None);
+        assert_eq!(
+            pid_of("  78  512   0.1 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"),
+            None
         );
     }
-    out
 }
